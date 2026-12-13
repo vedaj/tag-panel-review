@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from "react";
 import { createClient } from "@/lib/supabase";
 import { useProgram } from "@/components/ProgramContext";
 import { useAccess } from "@/components/AccessContext";
+import { importFaculty } from "@/app/actions/import-faculty";
 import { programLabel, programTerms } from "@/lib/programs";
 import {
 	parseStudentExcel,
@@ -181,63 +182,9 @@ export default function ImportPage() {
 
 			// ── Import faculty ──────────────────────────────────────────────────
 			if (canAddUsers && facultyFile) {
-				const rows = await parseFacultyExcel(facultyFile);
-
-				for (const row of rows) {
-					if (!row.email?.trim()) continue;
-
-					// Create Supabase Auth user via admin invite (signup with random password)
-					// We'll use signUp with metadata so the trigger creates the profile
-					const tempPassword = Math.random().toString(36).slice(2) + "Aa1!";
-
-					const { data: authData, error: authErr } = await supabase.auth.signUp({
-						email: row.email.trim().toLowerCase(),
-						password: tempPassword,
-						options: {
-							data: {
-								name: row.name?.trim() ?? row.email.split("@")[0],
-							},
-						},
-					});
-
-					if (authErr && !authErr.message.includes("already registered")) {
-						errors.push(`Faculty "${row.email}": ${authErr.message}`);
-						continue;
-					}
-
-					// Upsert profile directly too
-					const email = row.email.trim().toLowerCase();
-					const { data: profile, error: profileErr } = await supabase
-						.from("profiles")
-						.upsert(
-							{
-								id: authData?.user?.id,
-								name: row.name?.trim() ?? row.email.split("@")[0],
-								email,
-								tag_id: callerTagId,
-							},
-							{ onConflict: "email" },
-						)
-						.select("id")
-						.single();
-
-					if (profileErr) {
-						errors.push(`Faculty "${row.email}": ${profileErr.message}`);
-						continue;
-					}
-
-					// role = admin makes them TAG admin of this TAG in the active program
-					if (row.role?.trim().toLowerCase() === "admin" && profile) {
-						const { error: roleErr } = await supabase.rpc("grant_role", {
-							target: profile.id,
-							r: "tag_admin",
-							p: program,
-						});
-						if (roleErr) errors.push(`Faculty "${row.email}" (TAG admin): ${roleErr.message}`);
-					}
-
-					if (authData?.user) facultyCreated++;
-				}
+				const imported = await importFaculty(await parseFacultyExcel(facultyFile));
+				facultyCreated = imported.created;
+				errors.push(...imported.errors);
 			}
 
 			setResult({ groupsCreated, studentsCreated, facultyCreated, errors });
@@ -354,7 +301,7 @@ export default function ImportPage() {
 								Faculty
 							</CardTitle>
 							<CardDescription>
-								Each person gets an account. They can set their own password via email.
+								Each person gets an account. Set their password from the Users screen.
 							</CardDescription>
 						</CardHeader>
 						<CardContent className="space-y-4">
