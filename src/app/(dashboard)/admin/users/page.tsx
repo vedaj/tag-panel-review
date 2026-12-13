@@ -125,7 +125,11 @@ async function moveToTag(formData: FormData) {
 	}
 
 	const userId = formData.get("userId") as string;
-	const tagId = formData.get("tag_id") as string;
+	const tagId = (formData.get("tag_id") as string | null) || null;
+	// The service role below skips the database guard, so this is the only check
+	if (!tagId && !access.isInstitutionAdmin) {
+		throw new Error("Only institution admins can remove someone from their TAG");
+	}
 
 	const admin = createAdminSupabaseClient();
 	// Moving ends their TAG-admin roles in the old TAG (database trigger)
