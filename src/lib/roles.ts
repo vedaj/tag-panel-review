@@ -5,7 +5,7 @@ import { programLabel } from "@/lib/programs";
 export type RoleRow = Pick<UserRole, "role" | "program" | "tag_id">;
 
 /** Cookie holding the role the user is acting as */
-export const ACTING_COOKIE = "tag:acting";
+export const ACTING_COOKIE = "tag-acting";
 
 /** Which of their roles a user is currently acting as (highest to lowest). */
 export type ActingRole = "institution" | "program" | "tag" | "faculty";
