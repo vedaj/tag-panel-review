@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "cf workers types && tsc --noEmit",
-    "deploy:staging": "vite build && cf deploy --prebuilt"
+    "deploy:staging": "vite build && cf deploy --prebuilt",
+    "deploy:production": "vite build --mode live && cf deploy --prebuilt --mode live"
   },
   "config": {
     "commitizen": {
