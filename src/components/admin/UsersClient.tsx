@@ -750,6 +750,7 @@ function AssignmentList({
 						{tagName(a.tag_id) && <span className="users-chip">{tagName(a.tag_id)}</span>}
 						{a.students} student{a.students === 1 ? "" : "s"}
 						{showApproval &&
+							a.guide_approved !== null &&
 							(a.guide_approved ? (
 								<span className="users-ok">
 									<CheckCircle2 size={11} /> Approved

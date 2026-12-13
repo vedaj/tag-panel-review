@@ -29,7 +29,8 @@ export type AssignmentSummary = {
 	program: Program;
 	tag_id: string | null;
 	project_title: string;
-	guide_approved: boolean;
+	/** For the TAG's active review; null when it has none */
+	guide_approved: boolean | null;
 	students: number;
 };
 
@@ -175,13 +176,14 @@ export default async function UsersPage() {
 	// Institution admins see both programs; everyone else only the active one
 	const programs: Program[] = access.isInstitutionAdmin ? ["btech", "mtech"] : [access.program];
 	const groupFields =
-		"id, name, program, tag_id, project_title, guide_approval_status, guide1_id, guide2_id, students(name)";
+		"id, name, program, tag_id, project_title, guide1_id, guide2_id, students(name)";
 	const [
 		{ data: profiles },
 		{ data: allRoles },
 		{ data: allTags },
 		{ data: groups },
 		{ data: panels },
+		{ data: activeReviews },
 	] = await Promise.all([
 		profilesQuery,
 		admin.from("user_roles").select("user_id, role, program, tag_id"),
@@ -191,7 +193,28 @@ export default async function UsersPage() {
 			.from("panel_assignments")
 			.select(`faculty_id, group:groups!inner(${groupFields})`)
 			.in("group.program", programs),
+		admin
+			.from("tag_reviews")
+			.select("tag_id, review:review_id!inner(id, program)")
+			.eq("status", "active")
+			.order("created_at", { ascending: false }),
 	]);
+
+	// Guide approval is per review. As in getActiveTagReview, the newest wins.
+	const activeReviewIds = new Map<string, string>();
+	for (const tr of (activeReviews ?? []) as unknown as {
+		tag_id: string;
+		review: { id: string; program: Program };
+	}[]) {
+		const key = `${tr.tag_id}:${tr.review.program}`;
+		if (!activeReviewIds.has(key)) activeReviewIds.set(key, tr.review.id);
+	}
+	const { data: approvals } = await admin
+		.from("group_review_status")
+		.select("group_id, review_id")
+		.eq("guide_approval_status", "approved")
+		.in("review_id", [...new Set(activeReviewIds.values())]);
+	const approved = new Set((approvals ?? []).map((a) => `${a.group_id}:${a.review_id}`));
 
 	type GroupRow = {
 		id: string;
@@ -199,19 +222,22 @@ export default async function UsersPage() {
 		program: Program;
 		tag_id: string | null;
 		project_title: string | null;
-		guide_approval_status: string;
 		guide1_id: string | null;
 		guide2_id: string | null;
 		students: { name: string }[] | null;
 	};
 	// An M.Tech project is stored under the roll number; show the student's name
+	const approvalOf = (g: GroupRow) => {
+		const reviewId = activeReviewIds.get(`${g.tag_id}:${g.program}`);
+		return reviewId ? approved.has(`${g.id}:${reviewId}`) : null;
+	};
 	const summarize = (g: GroupRow): AssignmentSummary => ({
 		group_id: g.id,
 		name: g.program === "mtech" ? g.students?.[0]?.name || g.name : g.name,
 		program: g.program,
 		tag_id: g.tag_id,
 		project_title: g.project_title ?? "",
-		guide_approved: g.guide_approval_status === "approved",
+		guide_approved: approvalOf(g),
 		students: g.students?.length ?? 0,
 	});
 	const contexts: Record<string, UserContext> = {};
