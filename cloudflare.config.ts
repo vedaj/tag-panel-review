@@ -18,7 +18,10 @@ export default defineConfig(({ mode }) => {
 			},
 			env: {
 				ASSETS: bindings.assets(),
-				DB: bindings.d1({ name }),
+				// Production's ID is added when its database is created
+				DB: bindings.d1(
+					production ? { name } : { name, id: "811f6a87-4d0c-470d-a70d-2f92721d7dcb" },
+				),
 				BETTER_AUTH_SECRET: bindings.secret(),
 				APP_URL: bindings.text(
 					production ? "https://reviewarc.csamrita.org" : "https://dev-reviewarc.csamrita.org",
