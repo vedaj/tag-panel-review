@@ -45,6 +45,8 @@ export default function RubricsPage() {
 		: `Create ${program === "mtech" ? "an" : "a"} ${programLabel(program)} review first — rubrics belong to a review.`;
 
 	useEffect(() => {
+		// An error from the other program's create does not apply here
+		setReviewError(null);
 		async function init() {
 			const {
 				data: { user },
@@ -420,10 +422,17 @@ export default function RubricsPage() {
 							Create {programLabel(program)} Review 1
 						</Button>
 					)}
-					{reviewError && (
-						<p style={{ margin: "8px 0 0", color: "hsl(var(--destructive))" }}>{reviewError}</p>
-					)}
 				</div>
+			)}
+
+			{/* Outside the empty state: a partly failed create still adds the review */}
+			{reviewError && (
+				<p
+					role="alert"
+					style={{ margin: "0 0 16px", fontSize: "0.875rem", color: "hsl(var(--destructive))" }}
+				>
+					{reviewError}
+				</p>
 			)}
 
 			{/* Tabs */}
