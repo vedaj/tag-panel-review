@@ -2,6 +2,7 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { createAdminSupabaseClient } from "@/lib/supabase-admin";
 import { redirect } from "next/navigation";
 import { getAccess } from "@/lib/access";
+import { getGuideApprovedGroupIds } from "@/lib/review";
 import { groupDisplayName, programTerms } from "@/lib/programs";
 import type { Program } from "@/types/database";
 import Link from "next/link";
@@ -465,9 +466,14 @@ export default async function DashboardPage() {
 
 	const totalStudents = panelGroups.reduce((sum, g) => sum + (g.students?.length ?? 0), 0);
 
+	const approvedIds = await getGuideApprovedGroupIds(supabase, program, [
+		...panelGroups,
+		...guideGroups,
+	]);
+
 	// Panel queues split by guide approval
-	const approvedPanelGroups = panelGroups.filter((g) => g.guide_approval_status === "approved");
-	const pendingApprovalGroups = panelGroups.filter((g) => g.guide_approval_status !== "approved");
+	const approvedPanelGroups = panelGroups.filter((g) => approvedIds.has(g.id));
+	const pendingApprovalGroups = panelGroups.filter((g) => !approvedIds.has(g.id));
 
 	const panelPendingGroups = approvedPanelGroups.filter((g) => {
 		const ids = g.students?.map((s: { id: string }) => s.id) ?? [];
@@ -528,8 +534,7 @@ export default async function DashboardPage() {
 								<BookOpen size={18} />
 							</div>
 							<span className="stat-value">
-								{guideGroups.filter((g) => g.guide_approval_status === "approved").length}/
-								{guideGroups.length}
+								{guideGroups.filter((g) => approvedIds.has(g.id)).length}/{guideGroups.length}
 							</span>
 							<span className="stat-label">Guide Approved</span>
 						</div>
@@ -561,7 +566,7 @@ export default async function DashboardPage() {
 							{guideGroups.map((group) => {
 								const ids = group.students?.map((s: { id: string }) => s.id) ?? [];
 								const gradedCount = ids.filter((id: string) => guideGradedIds.has(id)).length;
-								const approved = group.guide_approval_status === "approved";
+								const approved = approvedIds.has(group.id);
 								return (
 									<Link key={group.id} href={`/guide/${group.id}`} className="group-card">
 										<div
