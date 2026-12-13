@@ -182,10 +182,18 @@ function readSource(urlFile) {
 			       raw_user_meta_data->>'name' AS name
 			FROM auth.users WHERE deleted_at IS NULL) u),
 		${APP_TABLES.map(table).join(",\n")})`;
-	const url = readFileSync(urlFile, "utf8").trim();
-	// The URL goes in the environment so it does not show in the process list
+	const url = new URL(readFileSync(urlFile, "utf8").trim());
+	// Passed in the environment so the password does not show in the process list
 	const json = execFileSync("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sql], {
-		env: { ...process.env, PGDATABASE: url },
+		env: {
+			...process.env,
+			PGHOST: url.hostname,
+			PGPORT: url.port || "5432",
+			PGUSER: decodeURIComponent(url.username),
+			PGPASSWORD: decodeURIComponent(url.password),
+			PGDATABASE: url.pathname.slice(1) || "postgres",
+			PGSSLMODE: url.searchParams.get("sslmode") ?? "require",
+		},
 		maxBuffer: 1024 ** 3,
 		encoding: "utf8",
 	});
@@ -230,12 +238,11 @@ function main() {
 		rmSync(dir, { recursive: true, force: true });
 	}
 
-	const count = TABLES.map((t) => `SELECT '${t}' AS t, count(*) AS n FROM "${t}"`).join(
-		" UNION ALL ",
-	);
+	// Scalar subqueries: D1 rejects a UNION ALL this long
+	const count = `SELECT ${TABLES.map((t) => `(SELECT count(*) FROM "${t}") AS "${t}"`).join(", ")}`;
 	const result = cf("query", target, "--sql", count);
 	const found = Object.fromEntries(
-		[...result.matchAll(/"t":\s*"(\w+)",\s*"n":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]),
+		[...result.matchAll(/"(\w+)":\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]),
 	);
 	const wrong = TABLES.filter((t) => found[t] !== rows[t].length);
 	if (wrong.length) throw new Error(`Row counts differ in D1 for: ${wrong.join(", ")}`);
