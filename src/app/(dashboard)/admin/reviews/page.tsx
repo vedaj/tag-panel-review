@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { useProgram } from "@/components/ProgramContext";
 import type { Review, TagReview, Tag, ReviewUnlockRequest } from "@/types/database";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -17,7 +17,7 @@ type UnlockRequestWithRelations = ReviewUnlockRequest & {
 };
 
 export default function ReviewsPage() {
-	const supabase = createClient();
+	const db = createClient();
 	const program = useProgram();
 	const [reviews, setReviews] = useState<Review[]>([]);
 	const [tagReviews, setTagReviews] = useState<TagReviewWithRelations[]>([]);
@@ -36,14 +36,14 @@ export default function ReviewsPage() {
 	async function loadData() {
 		setLoading(true);
 		const [{ data: rv }, { data: tr }, { data: tg }, { data: ur }] = await Promise.all([
-			supabase.from("reviews").select("*").eq("program", program).order("order_index"),
-			supabase
+			db.from("reviews").select("*").eq("program", program).order("order_index"),
+			db
 				.from("tag_reviews")
 				.select("*, review:review_id!inner(*), tag:tag_id(*)")
 				.eq("review.program", program)
 				.order("created_at"),
-			supabase.from("tags").select("*").order("name"),
-			supabase
+			db.from("tags").select("*").order("name"),
+			db
 				.from("review_unlock_requests")
 				.select("*, review:review_id!inner(*), tag:tag_id(*), requester:requested_by(name, email)")
 				.eq("review.program", program)
@@ -60,7 +60,7 @@ export default function ReviewsPage() {
 	async function createReview() {
 		if (!newReviewName.trim()) return;
 		setCreating(true);
-		const { data: rv } = await supabase
+		const { data: rv } = await db
 			.from("reviews")
 			.insert({ name: newReviewName.trim(), order_index: reviews.length, program })
 			.select()
@@ -68,7 +68,7 @@ export default function ReviewsPage() {
 		if (rv) {
 			// Seed tag_reviews for every TAG as 'upcoming'
 			if (tags.length > 0) {
-				await supabase
+				await db
 					.from("tag_reviews")
 					.insert(tags.map((t) => ({ tag_id: t.id, review_id: rv.id, status: "upcoming" })));
 			}
@@ -95,7 +95,7 @@ export default function ReviewsPage() {
 			updatePayload.locked_at = new Date().toISOString();
 			updatePayload.locked_by = userId ?? null;
 		}
-		await supabase.from("tag_reviews").update(updatePayload).eq("id", tagReviewId);
+		await db.from("tag_reviews").update(updatePayload).eq("id", tagReviewId);
 		await loadData();
 		setSaving(null);
 	}
@@ -104,8 +104,8 @@ export default function ReviewsPage() {
 		setSaving(requestId);
 		const {
 			data: { user },
-		} = await supabase.auth.getUser();
-		await supabase
+		} = await db.auth.getUser();
+		await db
 			.from("review_unlock_requests")
 			.update({
 				status: approved ? "approved" : "rejected",
@@ -348,7 +348,7 @@ export default function ReviewsPage() {
 																onClick={async () => {
 																	const {
 																		data: { user },
-																	} = await supabase.auth.getUser();
+																	} = await db.auth.getUser();
 																	setTagReviewStatus(tr.id, "active", user?.id ?? undefined);
 																}}
 																className="gap-1 text-green-700 border-green-300 hover:bg-green-50"
@@ -371,7 +371,7 @@ export default function ReviewsPage() {
 																onClick={async () => {
 																	const {
 																		data: { user },
-																	} = await supabase.auth.getUser();
+																	} = await db.auth.getUser();
 																	setTagReviewStatus(tr.id, "locked", user?.id ?? undefined);
 																}}
 																className="gap-1 text-destructive border-destructive/30 hover:bg-destructive/10"

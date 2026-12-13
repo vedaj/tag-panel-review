@@ -1,24 +1,23 @@
 "use server";
 
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { createAdminSupabaseClient } from "@/lib/supabase-admin";
+import { createAdminDb, createServerDb } from "@/lib/db/server";
 import { isProgram } from "@/lib/programs";
 import type { Program } from "@/types/database";
 
 async function assertInstitutionAdmin() {
-	const supabase = await createServerSupabaseClient();
+	const db = await createServerDb();
 	const {
 		data: { user },
-	} = await supabase.auth.getUser();
+	} = await db.auth.getUser();
 	if (!user) throw new Error("Unauthenticated");
-	const { data: role } = await supabase
+	const { data: role } = await db
 		.from("user_roles")
 		.select("id")
 		.eq("user_id", user.id)
 		.eq("role", "institution_admin")
 		.maybeSingle();
 	if (!role) throw new Error("Unauthorized");
-	return { supabase, admin: createAdminSupabaseClient() };
+	return { db, admin: createAdminDb() };
 }
 
 export async function createTagAction(name: string, shortName: string) {
@@ -71,8 +70,8 @@ export async function removeMemberFromTagAction(profileId: string) {
 /** Makes a member TAG admin of their TAG in one program (checked again by grant_role). */
 export async function elevateToAdminAction(profileId: string, program: Program) {
 	if (!isProgram(program)) return { error: "Unknown program" };
-	const { supabase } = await assertInstitutionAdmin();
-	const { error } = await supabase.rpc("grant_role", {
+	const { db } = await assertInstitutionAdmin();
+	const { error } = await db.rpc("grant_role", {
 		target: profileId,
 		r: "tag_admin",
 		p: program,
@@ -82,8 +81,8 @@ export async function elevateToAdminAction(profileId: string, program: Program) 
 
 export async function demoteToFacultyAction(profileId: string, program: Program) {
 	if (!isProgram(program)) return { error: "Unknown program" };
-	const { supabase } = await assertInstitutionAdmin();
-	const { error } = await supabase.rpc("revoke_role", {
+	const { db } = await assertInstitutionAdmin();
+	const { error } = await db.rpc("revoke_role", {
 		target: profileId,
 		r: "tag_admin",
 		p: program,

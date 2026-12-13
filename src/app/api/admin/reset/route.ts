@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { createAdminSupabaseClient } from "@/lib/supabase-admin";
+import { createAdminDb, createServerDb } from "@/lib/db/server";
 import { getAccess } from "@/lib/access";
 
 // Keeps .in() filters short enough for the request URL
@@ -11,14 +10,14 @@ function chunks<T>(items: T[], size = 200): T[][] {
 }
 
 export async function POST(req: NextRequest) {
-	const supabase = await createServerSupabaseClient();
-	const access = await getAccess(supabase);
+	const db = await createServerDb();
+	const access = await getAccess(db);
 	if (!access) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	if (!access.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
 	const { clearType } = (await req.json()) as { clearType: boolean };
 	const program = access.program;
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 
 	// Same scope as the page: every TAG in the program for institution / program
 	// admins viewing all TAGs, otherwise only the user's own TAG

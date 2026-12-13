@@ -1,5 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { createAdminSupabaseClient } from "@/lib/supabase-admin";
+import { createAdminDb, createServerDb } from "@/lib/db/server";
 import { redirect } from "next/navigation";
 import { getAccess } from "@/lib/access";
 import { getGuideApprovedGroupIds } from "@/lib/review";
@@ -126,7 +125,7 @@ async function InstitutionDashboard({
 	tagCount: number;
 	program: Program;
 }) {
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 	const [
 		{ data: tags },
 		{ data: profiles },
@@ -369,12 +368,12 @@ async function InstitutionDashboard({
 }
 
 export default async function DashboardPage() {
-	const supabase = await createServerSupabaseClient();
-	const access = await getAccess(supabase);
+	const db = await createServerDb();
+	const access = await getAccess(db);
 	if (!access) redirect("/login");
 	const user = { id: access.userId };
 
-	const { data: profile } = await supabase
+	const { data: profile } = await db
 		.from("profiles")
 		.select("*, tag:tags(*)")
 		.eq("id", user.id)
@@ -387,7 +386,7 @@ export default async function DashboardPage() {
 
 	// Institution / program admin viewing every TAG → show TAG overview
 	if ((access.isInstitutionAdmin || access.isProgramAdmin) && !tagId) {
-		const { data: tags } = await supabase.from("tags").select("id");
+		const { data: tags } = await db.from("tags").select("id");
 		return (
 			<InstitutionDashboard
 				name={profile?.name ?? ""}
@@ -401,14 +400,14 @@ export default async function DashboardPage() {
 		a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 
 	// Panel groups (from panel_assignments)
-	let panelGroupsQuery = supabase
+	let panelGroupsQuery = db
 		.from("groups")
 		.select(`*, students(id, name, roll_number)`)
 		.eq("program", program);
 	if (!isAdmin && tagId) panelGroupsQuery = panelGroupsQuery.eq("tag_id", tagId);
 	if (!isAdmin) {
 		// faculty: only groups they're assigned to
-		const { data: assignments } = await supabase
+		const { data: assignments } = await db
 			.from("panel_assignments")
 			.select("group_id")
 			.eq("faculty_id", user!.id);
@@ -425,7 +424,7 @@ export default async function DashboardPage() {
 	const panelGroups = (panelGroupsRaw ?? []).sort(numSort);
 
 	// Guide groups (where this user is guide1_id or guide2_id)
-	const { data: guideGroupsRaw } = await supabase
+	const { data: guideGroupsRaw } = await db
 		.from("groups")
 		.select(`*, students(id, name, roll_number)`)
 		.eq("program", program)
@@ -433,20 +432,20 @@ export default async function DashboardPage() {
 	const guideGroups = (guideGroupsRaw ?? []).sort(numSort);
 	const isGuide = guideGroups.length > 0;
 
-	const { data: myPanelGrades } = await supabase
+	const { data: myPanelGrades } = await db
 		.from("grades")
 		.select("student_id, criteria_id")
 		.eq("faculty_id", user!.id)
 		.gt("marks", 0);
 
-	const { data: guideGrades } = await supabase
+	const { data: guideGrades } = await db
 		.from("grades")
 		.select("student_id, criteria_id")
 		.eq("faculty_id", user!.id)
 		.gt("marks", 0);
 
 	// Separate panel vs guide graded sets by criteria review_type
-	const { data: allCriteria } = await supabase.from("criteria").select("id, review_type");
+	const { data: allCriteria } = await db.from("criteria").select("id, review_type");
 	const guideCriteriaIds = new Set(
 		(allCriteria ?? [])
 			.filter((c: { review_type: string }) => c.review_type === "guide")
@@ -466,10 +465,7 @@ export default async function DashboardPage() {
 
 	const totalStudents = panelGroups.reduce((sum, g) => sum + (g.students?.length ?? 0), 0);
 
-	const approvedIds = await getGuideApprovedGroupIds(supabase, program, [
-		...panelGroups,
-		...guideGroups,
-	]);
+	const approvedIds = await getGuideApprovedGroupIds(db, program, [...panelGroups, ...guideGroups]);
 
 	// Panel queues split by guide approval
 	const approvedPanelGroups = panelGroups.filter((g) => approvedIds.has(g.id));

@@ -1,8 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { createAdminSupabaseClient } from "@/lib/supabase-admin";
+import { createAdminDb, createServerDb } from "@/lib/db/server";
 import { getAccess } from "@/lib/access";
 import type { FacultyRow } from "@/lib/excel";
 
@@ -17,13 +16,13 @@ export interface FacultyImportResult {
  * Errors are returned, not thrown: production hides thrown messages.
  */
 export async function importFaculty(rows: FacultyRow[]): Promise<FacultyImportResult> {
-	const supabase = await createServerSupabaseClient();
-	const access = await getAccess(supabase);
+	const db = await createServerDb();
+	const access = await getAccess(db);
 	if (!access?.isInstitutionAdmin) {
 		return { created: 0, errors: ["Only institution admins can add faculty"] };
 	}
 
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 	const errors: string[] = [];
 	let created = 0;
 
@@ -93,7 +92,7 @@ export async function importFaculty(rows: FacultyRow[]): Promise<FacultyImportRe
 				.toLowerCase() === "admin"
 		) {
 			// The caller's session, so the database checks they may grant it
-			const { error } = await supabase.rpc("grant_role", {
+			const { error } = await db.rpc("grant_role", {
 				target: userId,
 				r: "tag_admin",
 				p: access.program,

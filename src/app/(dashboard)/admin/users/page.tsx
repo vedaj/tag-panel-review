@@ -1,8 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { redirect } from "next/navigation";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { createAdminSupabaseClient } from "@/lib/supabase-admin";
+import { createAdminDb, createServerDb } from "@/lib/db/server";
 import { getAccess } from "@/lib/access";
 import { canManageUser, type RoleRow } from "@/lib/roles";
 import { isProgram } from "@/lib/programs";
@@ -39,17 +38,17 @@ export type UserContext = { guide: AssignmentSummary[]; panel: AssignmentSummary
 
 /** The caller's access; throws unless they are an admin in the active program. */
 async function requireAdmin() {
-	const supabase = await createServerSupabaseClient();
-	const access = await getAccess(supabase);
+	const db = await createServerDb();
+	const access = await getAccess(db);
 	if (!access) throw new Error("Not authenticated");
 	if (!access.isAdmin) throw new Error("Forbidden");
-	return { supabase, access };
+	return { db, access };
 }
 
 /** Throws unless the caller may reset the password of / delete this user. */
 async function requireCanManage(userId: string) {
 	const { access } = await requireAdmin();
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 	const [{ data: target }, { data: roles }] = await Promise.all([
 		admin.from("profiles").select("tag_id").eq("id", userId).maybeSingle(),
 		admin.from("user_roles").select("role, program, tag_id").eq("user_id", userId),
@@ -64,7 +63,7 @@ async function requireCanManage(userId: string) {
 
 async function createUser(formData: FormData) {
 	"use server";
-	const { supabase, access } = await requireAdmin();
+	const { db, access } = await requireAdmin();
 	if (!access.isInstitutionAdmin) throw new Error("Only institution admins can add users");
 
 	const name = formData.get("name") as string;
@@ -77,7 +76,7 @@ async function createUser(formData: FormData) {
 		: access.tagId;
 	if (!tagId) throw new Error("Pick a TAG for the new user");
 
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 	const { data, error } = await admin.auth.admin.createUser({
 		email,
 		password,
@@ -90,7 +89,7 @@ async function createUser(formData: FormData) {
 
 	if (makeTagAdmin) {
 		// The caller's session, so the database checks they may grant it
-		const { error: roleErr } = await supabase.rpc("grant_role", {
+		const { error: roleErr } = await db.rpc("grant_role", {
 			target: data.user.id,
 			r: "tag_admin",
 			p: access.program,
@@ -102,7 +101,7 @@ async function createUser(formData: FormData) {
 /** Grants or revokes one role. grant_role / revoke_role decide who may. */
 async function setRole(formData: FormData) {
 	"use server";
-	const { supabase } = await requireAdmin();
+	const { db } = await requireAdmin();
 
 	const userId = formData.get("userId") as string;
 	const role = formData.get("role") as AdminRole;
@@ -110,7 +109,7 @@ async function setRole(formData: FormData) {
 	const grant = formData.get("grant") === "true";
 	if (program !== null && !isProgram(program)) throw new Error("Unknown program");
 
-	const { error } = await supabase.rpc(grant ? "grant_role" : "revoke_role", {
+	const { error } = await db.rpc(grant ? "grant_role" : "revoke_role", {
 		target: userId,
 		r: role,
 		p: program,
@@ -132,7 +131,7 @@ async function moveToTag(formData: FormData) {
 		throw new Error("Only institution admins can remove someone from their TAG");
 	}
 
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 	// Moving ends their TAG-admin roles in the old TAG (database trigger)
 	const { error } = await admin.from("profiles").update({ tag_id: tagId }).eq("id", userId);
 	if (error) throw new Error(error.message);
@@ -161,14 +160,14 @@ async function deleteUser(formData: FormData) {
 }
 
 export default async function UsersPage() {
-	const supabase = await createServerSupabaseClient();
-	const access = await getAccess(supabase);
+	const db = await createServerDb();
+	const access = await getAccess(db);
 	if (!access) redirect("/login");
 	if (!access.isAdmin) redirect("/dashboard");
 
 	const tagFilter = access.tagFilter;
 
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 	const { data: authData } = await admin.auth.admin.listUsers({ perPage: 1000 });
 
 	let profilesQuery = admin.from("profiles").select("*, tag:tags(short_name, name)");

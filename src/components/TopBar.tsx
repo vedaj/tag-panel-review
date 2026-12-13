@@ -12,7 +12,7 @@ import {
 	Building2,
 	Tag,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { setActingRole } from "@/app/actions/acting";
 import { setProgram } from "@/app/actions/program";
 import { PROGRAMS } from "@/lib/programs";
@@ -47,7 +47,7 @@ export function TopBar({
 	const [switchingRole, startRoleTransition] = useTransition();
 	const menuRef = useRef<HTMLDivElement>(null);
 	const router = useRouter();
-	const supabase = createClient();
+	const db = createClient();
 
 	const homeTag = tags.find((t) => t.id === profile?.tag_id);
 
@@ -113,7 +113,7 @@ export function TopBar({
 
 	async function handleSignOut() {
 		setMenuOpen(false);
-		await supabase.auth.signOut();
+		await db.auth.signOut();
 		router.push("/login");
 		router.refresh();
 	}

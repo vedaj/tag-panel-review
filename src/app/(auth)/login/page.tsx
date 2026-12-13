@@ -1,12 +1,11 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase";
+import { authClient } from "@/lib/auth/client";
 import { Loader2 } from "lucide-react";
 
 export default function LoginPage() {
 	const router = useRouter();
-	const supabase = createClient();
 
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
@@ -18,10 +17,10 @@ export default function LoginPage() {
 		setLoading(true);
 		setError(null);
 
-		const { error } = await supabase.auth.signInWithPassword({ email, password });
+		const { error } = await authClient.signIn.email({ email, password });
 
 		if (error) {
-			setError(error.message);
+			setError(error.message ?? "Could not sign in");
 			setLoading(false);
 		} else {
 			router.push("/choose-program");

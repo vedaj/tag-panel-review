@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { useProgram } from "@/components/ProgramContext";
 import { useAccess } from "@/components/AccessContext";
 import { importFaculty } from "@/app/actions/import-faculty";
@@ -36,7 +36,7 @@ interface ImportResult {
 }
 
 export default function ImportPage() {
-	const supabase = createClient();
+	const db = createClient();
 	const program = useProgram();
 	const terms = programTerms(program);
 	// Only institution admins add users, so only they can import faculty
@@ -93,10 +93,10 @@ export default function ImportPage() {
 			// Resolve caller's tag_id so groups are created under the right TAG
 			const {
 				data: { user: caller },
-			} = await supabase.auth.getUser();
+			} = await db.auth.getUser();
 			let callerTagId: string | null = null;
 			if (caller) {
-				const { data: callerProfile } = await supabase
+				const { data: callerProfile } = await db
 					.from("profiles")
 					.select("tag_id")
 					.eq("id", caller.id)
@@ -117,7 +117,7 @@ export default function ImportPage() {
 					const groupRows = rows.filter((r) => r.group_name?.trim() === groupName);
 					const first = groupRows[0];
 
-					const { data: existing } = await supabase
+					const { data: existing } = await db
 						.from("groups")
 						.select("id")
 						.eq("program", program)
@@ -127,7 +127,7 @@ export default function ImportPage() {
 					if (existing) {
 						groupMap.set(groupName, existing.id);
 						// Update metadata (title, guides) without touching grades or students
-						await supabase
+						await db
 							.from("groups")
 							.update({
 								project_title: first.project_title?.trim() ?? "",
@@ -136,7 +136,7 @@ export default function ImportPage() {
 							})
 							.eq("id", existing.id);
 					} else {
-						const { data: newGroup, error } = await supabase
+						const { data: newGroup, error } = await db
 							.from("groups")
 							.insert({
 								name: groupName,
@@ -163,7 +163,7 @@ export default function ImportPage() {
 					const groupId = groupMap.get(row.group_name?.trim());
 					if (!groupId) continue;
 
-					const { error } = await supabase.from("students").upsert(
+					const { error } = await db.from("students").upsert(
 						{
 							name: row.student_name?.trim(),
 							roll_number: row.roll_number?.trim(),

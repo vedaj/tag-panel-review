@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "@/lib/db/server";
 import type { Program, TagReview } from "@/types/database";
 
 export interface ActiveReviewInfo {
@@ -14,12 +14,8 @@ export interface ActiveReviewInfo {
  * Returns all active (and optionally upcoming) tag_reviews for a given TAG and program.
  * Used by server pages to determine what review is currently in play.
  */
-export async function getTagReviews(
-	supabase: SupabaseClient,
-	tagId: string,
-	program: Program,
-): Promise<TagReview[]> {
-	const { data } = await supabase
+export async function getTagReviews(db: Db, tagId: string, program: Program): Promise<TagReview[]> {
+	const { data } = await db
 		.from("tag_reviews")
 		.select("*, review:review_id!inner(id, name, order_index, created_at, program)")
 		.eq("tag_id", tagId)
@@ -33,11 +29,11 @@ export async function getTagReviews(
  * If multiple are active (edge case: unlock of older review), returns the latest by order_index.
  */
 export async function getActiveTagReview(
-	supabase: SupabaseClient,
+	db: Db,
 	tagId: string,
 	program: Program,
 ): Promise<ActiveReviewInfo | null> {
-	const { data } = await supabase
+	const { data } = await db
 		.from("tag_reviews")
 		.select("*, review:review_id!inner(id, name, order_index, program)")
 		.eq("tag_id", tagId)
@@ -75,14 +71,14 @@ export function isExpired(expiresAt: string | null): boolean {
  * guide_approval_status column on groups is no longer written.
  */
 export async function getGuideApprovedGroupIds(
-	supabase: SupabaseClient,
+	db: Db,
 	program: Program,
 	groups: { id: string; tag_id: string | null }[],
 ): Promise<Set<string>> {
 	const tagIds = [...new Set(groups.flatMap((g) => (g.tag_id ? [g.tag_id] : [])))];
 	if (tagIds.length === 0) return new Set();
 
-	const { data: active } = await supabase
+	const { data: active } = await db
 		.from("tag_reviews")
 		.select("tag_id, review:review_id!inner(id, program)")
 		.in("tag_id", tagIds)
@@ -97,7 +93,7 @@ export async function getGuideApprovedGroupIds(
 	}
 	if (reviewByTag.size === 0) return new Set();
 
-	const { data: rows } = await supabase
+	const { data: rows } = await db
 		.from("group_review_status")
 		.select("group_id, review_id")
 		.eq("guide_approval_status", "approved")

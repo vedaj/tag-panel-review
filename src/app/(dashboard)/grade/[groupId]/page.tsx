@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerDb } from "@/lib/db/server";
 import { notFound, redirect } from "next/navigation";
 import { GradingSheetClient } from "@/components/grading/GradingSheetClient";
 import { getActiveTagReview, isExpired } from "@/lib/review";
@@ -13,20 +13,20 @@ interface Props {
 
 export default async function GradePage({ params }: Props) {
 	const { groupId } = await params;
-	const supabase = await createServerSupabaseClient();
+	const db = await createServerDb();
 
 	const {
 		data: { user },
-	} = await supabase.auth.getUser();
+	} = await db.auth.getUser();
 	if (!user) redirect("/login");
 
-	const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+	const { data: profile } = await db.from("profiles").select("*").eq("id", user.id).single();
 
 	// Roles in effect for the role the user is acting as
-	const access = await getAccess(supabase);
+	const access = await getAccess(db);
 
 	// Fetch group with students
-	const { data: group } = await supabase
+	const { data: group } = await db
 		.from("groups")
 		.select("*, students(id, name, roll_number), project_type")
 		.eq("id", groupId)
@@ -37,7 +37,7 @@ export default async function GradePage({ params }: Props) {
 	// Admin of this group's program + TAG, otherwise must be on its panel
 	const isAdmin = canAdmin(access?.roles ?? [], group.program ?? "btech", group.tag_id);
 	if (!isAdmin) {
-		const { data: assignment } = await supabase
+		const { data: assignment } = await db
 			.from("panel_assignments")
 			.select("id")
 			.eq("faculty_id", user.id)
@@ -55,15 +55,13 @@ export default async function GradePage({ params }: Props) {
 
 	// Resolve active review for this group's TAG
 	const tagId = group.tag_id ?? profile?.tag_id ?? null;
-	const activeReview = tagId
-		? await getActiveTagReview(supabase, tagId, group.program ?? "btech")
-		: null;
+	const activeReview = tagId ? await getActiveTagReview(db, tagId, group.program ?? "btech") : null;
 	const isLocked = !activeReview || isExpired(activeReview.expiresAt);
 	const reviewId = activeReview?.reviewId ?? null;
 
 	// Auto-lock expired review
 	if (activeReview && isExpired(activeReview.expiresAt)) {
-		await supabase
+		await db
 			.from("tag_reviews")
 			.update({ status: "locked", locked_at: new Date().toISOString(), locked_by: null })
 			.eq("id", activeReview.tagReviewId);
@@ -78,7 +76,7 @@ export default async function GradePage({ params }: Props) {
 	}
 
 	// Fetch panel criteria scoped to this review
-	const { data: criteria } = await supabase
+	const { data: criteria } = await db
 		.from("criteria")
 		.select(
 			"*, sub_criteria(id, title, description, max_marks, order_index, allowed_marks), allowed_marks",
@@ -105,7 +103,7 @@ export default async function GradePage({ params }: Props) {
 	const studentIds = group.students.map((s: { id: string }) => s.id);
 	const { data: existingGrades } =
 		studentIds.length > 0
-			? await supabase
+			? await db
 					.from("grades")
 					.select("*")
 					.eq("faculty_id", user.id)
@@ -114,7 +112,7 @@ export default async function GradePage({ params }: Props) {
 			: { data: [] };
 
 	// Fetch feedback scoped to this review
-	const { data: existingFeedback } = await supabase
+	const { data: existingFeedback } = await db
 		.from("feedback")
 		.select("*")
 		.eq("faculty_id", user.id)
