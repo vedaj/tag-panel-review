@@ -1,8 +1,9 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
-// `--mode production` deploys production; anything else is staging / local dev
+// Only `--mode live` is the live site. Vite builds default to "production", so
+// that name must not mean it.
 export default defineConfig(({ mode }) => {
-	const production = mode === "production";
+	const production = mode === "live";
 	const name = production ? "tag-panel-review" : "tag-panel-review-staging";
 
 	return {
