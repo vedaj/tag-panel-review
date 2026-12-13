@@ -2,6 +2,8 @@
 import { useEffect, useState, useRef } from "react";
 import { createClient } from "@/lib/supabase";
 import { useProgram } from "@/components/ProgramContext";
+import { useAccess } from "@/components/AccessContext";
+import { importFaculty } from "@/app/actions/import-faculty";
 import { programLabel, programTerms } from "@/lib/programs";
 import {
 	parseStudentExcel,
@@ -37,6 +39,8 @@ export default function ImportPage() {
 	const supabase = createClient();
 	const program = useProgram();
 	const terms = programTerms(program);
+	// Only institution admins add users, so only they can import faculty
+	const canAddUsers = useAccess().isInstitutionAdmin;
 
 	// M.Tech files have one row per student and no group_name: each student is
 	// their own project, stored under their roll number.
@@ -177,64 +181,10 @@ export default function ImportPage() {
 			}
 
 			// ── Import faculty ──────────────────────────────────────────────────
-			if (facultyFile) {
-				const rows = await parseFacultyExcel(facultyFile);
-
-				for (const row of rows) {
-					if (!row.email?.trim()) continue;
-
-					// Create Supabase Auth user via admin invite (signup with random password)
-					// We'll use signUp with metadata so the trigger creates the profile
-					const tempPassword = Math.random().toString(36).slice(2) + "Aa1!";
-
-					const { data: authData, error: authErr } = await supabase.auth.signUp({
-						email: row.email.trim().toLowerCase(),
-						password: tempPassword,
-						options: {
-							data: {
-								name: row.name?.trim() ?? row.email.split("@")[0],
-							},
-						},
-					});
-
-					if (authErr && !authErr.message.includes("already registered")) {
-						errors.push(`Faculty "${row.email}": ${authErr.message}`);
-						continue;
-					}
-
-					// Upsert profile directly too
-					const email = row.email.trim().toLowerCase();
-					const { data: profile, error: profileErr } = await supabase
-						.from("profiles")
-						.upsert(
-							{
-								id: authData?.user?.id,
-								name: row.name?.trim() ?? row.email.split("@")[0],
-								email,
-								tag_id: callerTagId,
-							},
-							{ onConflict: "email" },
-						)
-						.select("id")
-						.single();
-
-					if (profileErr) {
-						errors.push(`Faculty "${row.email}": ${profileErr.message}`);
-						continue;
-					}
-
-					// role = admin makes them TAG admin of this TAG in the active program
-					if (row.role?.trim().toLowerCase() === "admin" && profile) {
-						const { error: roleErr } = await supabase.rpc("grant_role", {
-							target: profile.id,
-							r: "tag_admin",
-							p: program,
-						});
-						if (roleErr) errors.push(`Faculty "${row.email}" (TAG admin): ${roleErr.message}`);
-					}
-
-					if (authData?.user) facultyCreated++;
-				}
+			if (canAddUsers && facultyFile) {
+				const imported = await importFaculty(await parseFacultyExcel(facultyFile));
+				facultyCreated = imported.created;
+				errors.push(...imported.errors);
 			}
 
 			setResult({ groupsCreated, studentsCreated, facultyCreated, errors });
@@ -251,7 +201,9 @@ export default function ImportPage() {
 			<div className="mb-8">
 				<h1 className="text-2xl font-bold">Import Data</h1>
 				<p className="text-muted-foreground">
-					Upload your spreadsheets to add students, {terms.unitsLower}, and faculty accounts.
+					Upload your spreadsheets to add students{canAddUsers ? ", " : " and "}
+					{terms.unitsLower}
+					{canAddUsers ? ", and faculty accounts" : ""}.
 				</p>
 			</div>
 
@@ -271,12 +223,15 @@ export default function ImportPage() {
 											: "group_name | project_title | guide1 | guide2 | student_name | roll_number"}
 									</code>
 								</div>
-								<div>
-									<p className="font-medium text-blue-800">Faculty file:</p>
-									<code className="text-xs bg-white rounded px-1 py-0.5 text-blue-900 block mt-1">
-										name | email | role (admin/faculty — admin = {programLabel(program)} TAG admin)
-									</code>
-								</div>
+								{canAddUsers && (
+									<div>
+										<p className="font-medium text-blue-800">Faculty file:</p>
+										<code className="text-xs bg-white rounded px-1 py-0.5 text-blue-900 block mt-1">
+											name | email | role (admin/faculty — admin = {programLabel(program)} TAG
+											admin)
+										</code>
+									</div>
+								)}
 							</div>
 						</div>
 					</div>
@@ -338,54 +293,56 @@ export default function ImportPage() {
 				</Card>
 
 				{/* Faculty import */}
-				<Card>
-					<CardHeader>
-						<CardTitle className="flex items-center gap-2 text-base">
-							<Users size={18} />
-							Faculty
-						</CardTitle>
-						<CardDescription>
-							Each person gets an account. They can set their own password via email.
-						</CardDescription>
-					</CardHeader>
-					<CardContent className="space-y-4">
-						<input
-							ref={facultyFileRef}
-							type="file"
-							accept=".xlsx,.xls,.csv"
-							className="hidden"
-							onChange={handleFacultyFileChange}
-						/>
-						<Button
-							variant="outline"
-							className="w-full gap-2"
-							onClick={() => facultyFileRef.current?.click()}
-						>
-							<FileSpreadsheet size={16} />
-							{facultyFile ? facultyFile.name : "Choose file…"}
-						</Button>
+				{canAddUsers && (
+					<Card>
+						<CardHeader>
+							<CardTitle className="flex items-center gap-2 text-base">
+								<Users size={18} />
+								Faculty
+							</CardTitle>
+							<CardDescription>
+								Each person gets an account. Set their password from the Users screen.
+							</CardDescription>
+						</CardHeader>
+						<CardContent className="space-y-4">
+							<input
+								ref={facultyFileRef}
+								type="file"
+								accept=".xlsx,.xls,.csv"
+								className="hidden"
+								onChange={handleFacultyFileChange}
+							/>
+							<Button
+								variant="outline"
+								className="w-full gap-2"
+								onClick={() => facultyFileRef.current?.click()}
+							>
+								<FileSpreadsheet size={16} />
+								{facultyFile ? facultyFile.name : "Choose file…"}
+							</Button>
 
-						{facultyPreview.length > 0 && (
-							<div className="text-xs text-muted-foreground space-y-1">
-								<p className="font-medium">Preview (first 5 rows):</p>
-								{facultyPreview.map((row, i) => (
-									<div key={i} className="bg-muted rounded px-2 py-1">
-										<span className="font-medium">{row.name}</span> — {row.email}{" "}
-										<Badge variant="outline" className="ml-1 text-[10px]">
-											{row.role || "faculty"}
-										</Badge>
-									</div>
-								))}
-							</div>
-						)}
-					</CardContent>
-				</Card>
+							{facultyPreview.length > 0 && (
+								<div className="text-xs text-muted-foreground space-y-1">
+									<p className="font-medium">Preview (first 5 rows):</p>
+									{facultyPreview.map((row, i) => (
+										<div key={i} className="bg-muted rounded px-2 py-1">
+											<span className="font-medium">{row.name}</span> — {row.email}{" "}
+											<Badge variant="outline" className="ml-1 text-[10px]">
+												{row.role || "faculty"}
+											</Badge>
+										</div>
+									))}
+								</div>
+							)}
+						</CardContent>
+					</Card>
+				)}
 			</div>
 
 			<Button
 				size="lg"
 				className="gap-2"
-				disabled={(!studentFile && !facultyFile) || status === "loading"}
+				disabled={(!studentFile && !(canAddUsers && facultyFile)) || status === "loading"}
 				onClick={handleImport}
 			>
 				{status === "loading" ? (
