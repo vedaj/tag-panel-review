@@ -3,19 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint",
+    "dev": "vite dev --port 3001",
+    "build": "vite build",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "prepare": "husky",
     "commit": "cz",
     "hint": "hint http://localhost:3000",
-    "dev:vinext": "vite dev --port 3001",
-    "build:vinext": "vite build",
-    "start:vinext": "vite preview",
-    "deploy:vinext": "vinext-cloudflare deploy"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "cf workers types && tsc --noEmit",
+    "deploy:staging": "vite build && cf deploy --prebuilt"
   },
   "config": {
     "commitizen": {
