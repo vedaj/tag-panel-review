@@ -68,3 +68,45 @@ export function isExpired(expiresAt: string | null): boolean {
 	if (!expiresAt) return false;
 	return new Date(expiresAt) < new Date();
 }
+
+/**
+ * Ids of the groups whose guide has approved them for their TAG's active review.
+ * Approval is stored per review in group_review_status; the
+ * guide_approval_status column on groups is no longer written.
+ */
+export async function getGuideApprovedGroupIds(
+	supabase: SupabaseClient,
+	program: Program,
+	groups: { id: string; tag_id: string | null }[],
+): Promise<Set<string>> {
+	const tagIds = [...new Set(groups.flatMap((g) => (g.tag_id ? [g.tag_id] : [])))];
+	if (tagIds.length === 0) return new Set();
+
+	const { data: active } = await supabase
+		.from("tag_reviews")
+		.select("tag_id, review:review_id!inner(id, program)")
+		.in("tag_id", tagIds)
+		.eq("review.program", program)
+		.eq("status", "active")
+		.order("created_at", { ascending: false });
+
+	// As in getActiveTagReview, the newest active review wins
+	const reviewByTag = new Map<string, string>();
+	for (const tr of (active ?? []) as unknown as { tag_id: string; review: { id: string } }[]) {
+		if (!reviewByTag.has(tr.tag_id)) reviewByTag.set(tr.tag_id, tr.review.id);
+	}
+	if (reviewByTag.size === 0) return new Set();
+
+	const { data: rows } = await supabase
+		.from("group_review_status")
+		.select("group_id, review_id")
+		.eq("guide_approval_status", "approved")
+		.in("review_id", [...new Set(reviewByTag.values())]);
+	const approved = new Set((rows ?? []).map((r) => `${r.group_id}:${r.review_id}`));
+
+	return new Set(
+		groups
+			.filter((g) => g.tag_id && approved.has(`${g.id}:${reviewByTag.get(g.tag_id)}`))
+			.map((g) => g.id),
+	);
+}
