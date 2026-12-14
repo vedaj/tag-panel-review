@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
+import { cache } from "react";
 import { hashPassword, verifyPassword } from "./password";
 
 const MONTH_SECONDS = 60 * 60 * 24 * 30;
@@ -20,12 +21,19 @@ function createAuth() {
 			disableSignUp: true,
 			password: { hash: hashPassword, verify: verifyPassword },
 		},
-		session: { expiresIn: MONTH_SECONDS, updateAge: 60 * 60 * 24 },
+		session: {
+			expiresIn: MONTH_SECONDS,
+			updateAge: 60 * 60 * 24,
+			// Trust the signed session cookie for 5 minutes instead of asking D1 on
+			// every request. A deleted user or revoked session lasts at most that long.
+			cookieCache: { enabled: true, maxAge: 5 * 60 },
+		},
 		rateLimit: {
 			enabled: true,
 			storage: "database",
 			// A whole campus can share one address, so the default of 3 per 10s is too low
-			customRules: { "/sign-in/email": { window: 60, max: 60 } },
+			// Session checks happen on every page, so they are not counted
+			customRules: { "/sign-in/email": { window: 60, max: 60 }, "/get-session": false },
 		},
 		advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
 		databaseHooks: {
@@ -46,8 +54,8 @@ function createAuth() {
 let instance: ReturnType<typeof createAuth> | undefined;
 export const getAuth = () => (instance ??= createAuth());
 
-/** The signed-in user, or null. */
-export async function getSessionUser() {
+/** The signed-in user, or null. Looked up once per request. */
+export const getSessionUser = cache(async () => {
 	const session = await getAuth().api.getSession({ headers: await headers() });
 	return session ? { id: session.user.id, email: session.user.email } : null;
-}
+});

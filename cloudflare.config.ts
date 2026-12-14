@@ -12,6 +12,12 @@ export default defineConfig(({ mode }) => {
 			entrypoint: "vinext/server/fetch-handler",
 			compatibilityDate: "2026-12-13",
 			compatibilityFlags: ["nodejs_compat"],
+			// A page makes many D1 queries one after another. Run next to the
+			// database rather than next to the visitor, so each one takes a few ms
+			// instead of ~100 ms. D1 chose the locations: production in Osaka,
+			// staging in Hong Kong. If a database moves, update these.
+			placement: { region: production ? "aws:ap-northeast-3" : "aws:ap-east-1" },
+			observability: { enabled: true },
 			assets: {
 				htmlHandling: "none",
 				notFoundHandling: "none",

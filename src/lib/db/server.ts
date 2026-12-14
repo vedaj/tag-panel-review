@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { cache } from "react";
 import { authAdmin } from "@/lib/auth/admin";
 import { getSessionUser } from "@/lib/auth/server";
 import type { RoleRow } from "@/lib/roles";
@@ -9,8 +10,8 @@ import { changeRole, type RoleArgs } from "./roles-rpc";
 
 const d1 = () => env.DB as unknown as SqlDb;
 
-/** The signed-in user with their roles, or null. */
-export async function getActor(): Promise<Actor | null> {
+/** The signed-in user with their roles, or null. Looked up once per request. */
+export const getActor = cache(async (): Promise<Actor | null> => {
 	const user = await getSessionUser();
 	if (!user) return null;
 	const { results } = await env.DB.prepare(
@@ -19,7 +20,7 @@ export async function getActor(): Promise<Actor | null> {
 		.bind(user.id)
 		.all<RoleRow>();
 	return { userId: user.id, roles: results };
-}
+});
 
 /** Database access as the signed-in user: every query is checked against the policies. */
 export async function createServerDb() {
