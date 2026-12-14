@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { useProgram } from "@/components/ProgramContext";
 import type { Review, TagReview, ReviewUnlockRequest } from "@/types/database";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -12,7 +12,7 @@ type TagReviewWithReview = TagReview & { review: Review };
 type UnlockRequestRow = ReviewUnlockRequest & { review: Review };
 
 export default function TagReviewsPage() {
-	const supabase = createClient();
+	const db = createClient();
 	const program = useProgram();
 	const [tagId, setTagId] = useState<string | null>(null);
 	const [tagReviews, setTagReviews] = useState<TagReviewWithReview[]>([]);
@@ -31,13 +31,9 @@ export default function TagReviewsPage() {
 		setLoading(true);
 		const {
 			data: { user },
-		} = await supabase.auth.getUser();
+		} = await db.auth.getUser();
 		if (!user) return;
-		const { data: profile } = await supabase
-			.from("profiles")
-			.select("tag_id")
-			.eq("id", user.id)
-			.single();
+		const { data: profile } = await db.from("profiles").select("tag_id").eq("id", user.id).single();
 		const tid = profile?.tag_id ?? null;
 		setTagId(tid);
 		if (!tid) {
@@ -46,13 +42,13 @@ export default function TagReviewsPage() {
 		}
 
 		const [{ data: tr }, { data: ur }] = await Promise.all([
-			supabase
+			db
 				.from("tag_reviews")
 				.select("*, review:review_id!inner(*)")
 				.eq("tag_id", tid)
 				.eq("review.program", program)
 				.order("created_at"),
-			supabase
+			db
 				.from("review_unlock_requests")
 				.select("*, review:review_id!inner(*)")
 				.eq("tag_id", tid)
@@ -69,9 +65,9 @@ export default function TagReviewsPage() {
 		setSaving(tagReviewId);
 		const {
 			data: { user },
-		} = await supabase.auth.getUser();
+		} = await db.auth.getUser();
 		const expires = expiryDates[tagReviewId] || null;
-		await supabase
+		await db
 			.from("tag_reviews")
 			.update({
 				status: "active",
@@ -91,9 +87,9 @@ export default function TagReviewsPage() {
 		setSaving(tagReviewId);
 		const {
 			data: { user },
-		} = await supabase.auth.getUser();
+		} = await db.auth.getUser();
 		const reason = requestReason[tagReviewId] ?? "";
-		await supabase.from("review_unlock_requests").insert({
+		await db.from("review_unlock_requests").insert({
 			tag_id: tagId,
 			review_id: reviewId,
 			requested_by: user?.id,
@@ -298,7 +294,7 @@ export default function TagReviewsPage() {
 												disabled={saving === tr.id}
 												onClick={async () => {
 													setSaving(tr.id);
-													await supabase
+													await db
 														.from("tag_reviews")
 														.update({
 															expires_at: expiryDates[tr.id]

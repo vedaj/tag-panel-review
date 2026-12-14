@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { useProgram } from "@/components/ProgramContext";
 import { useAccess } from "@/components/AccessContext";
 import { groupDisplayName, programTerms } from "@/lib/programs";
@@ -13,7 +13,7 @@ import { Users, CheckCircle2, Circle, Loader2, RefreshCw, UserCheck } from "luci
 type Tab = "panel" | "guide";
 
 export default function AssignmentsPage() {
-	const supabase = createClient();
+	const db = createClient();
 	const program = useProgram();
 	const access = useAccess();
 	const terms = programTerms(program);
@@ -38,13 +38,13 @@ export default function AssignmentsPage() {
 		setLoading(true);
 		const tagId = access.tagFilter;
 
-		let groupsQ = supabase
+		let groupsQ = db
 			.from("groups")
 			.select("*, students(name)")
 			.eq("program", program)
 			.order("name");
 		// Every TAG member can guide or sit on a panel, admins included
-		let facultyQ = supabase.from("profiles").select("*").order("name");
+		let facultyQ = db.from("profiles").select("*").order("name");
 		if (tagId) {
 			groupsQ = groupsQ.eq("tag_id", tagId);
 			facultyQ = facultyQ.eq("tag_id", tagId);
@@ -53,7 +53,7 @@ export default function AssignmentsPage() {
 		const [{ data: g }, { data: f }, { data: pa }] = await Promise.all([
 			groupsQ,
 			facultyQ,
-			supabase.from("panel_assignments").select("*"),
+			db.from("panel_assignments").select("*"),
 		]);
 
 		setGroups(g ?? []);
@@ -81,7 +81,7 @@ export default function AssignmentsPage() {
 		setSaving(key);
 		const current = panelAssignments.get(groupId) ?? new Set();
 		if (current.has(facultyId)) {
-			await supabase
+			await db
 				.from("panel_assignments")
 				.delete()
 				.eq("group_id", groupId)
@@ -92,7 +92,7 @@ export default function AssignmentsPage() {
 			next.set(groupId, s);
 			setPanelAssignments(next);
 		} else {
-			await supabase.from("panel_assignments").insert({ group_id: groupId, faculty_id: facultyId });
+			await db.from("panel_assignments").insert({ group_id: groupId, faculty_id: facultyId });
 			const next = new Map(panelAssignments);
 			const s = new Set(next.get(groupId) ?? []);
 			s.add(facultyId);
@@ -110,7 +110,7 @@ export default function AssignmentsPage() {
 	) {
 		const key = `guide:${groupId}:${slot}`;
 		setSaving(key);
-		const { error } = await supabase
+		const { error } = await db
 			.from("groups")
 			.update({ [slot]: facultyId || null })
 			.eq("id", groupId);

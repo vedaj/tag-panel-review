@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerDb } from "@/lib/db/server";
 import { notFound, redirect } from "next/navigation";
 import { GuideSheetClient } from "@/components/grading/GuideSheetClient";
 import { getActiveTagReview, isExpired } from "@/lib/review";
@@ -13,14 +13,14 @@ interface Props {
 
 export default async function GuidePage({ params }: Props) {
 	const { groupId } = await params;
-	const supabase = await createServerSupabaseClient();
+	const db = await createServerDb();
 
 	const {
 		data: { user },
-	} = await supabase.auth.getUser();
+	} = await db.auth.getUser();
 	if (!user) redirect("/login");
 
-	const { data: group } = await supabase
+	const { data: group } = await db
 		.from("groups")
 		.select(
 			"*, students(id, name, roll_number), guide1_profile:guide1_id(id, name, email), guide2_profile:guide2_id(id, name, email)",
@@ -33,8 +33,8 @@ export default async function GuidePage({ params }: Props) {
 	const isGuide = group.guide1_id === user.id || group.guide2_id === user.id;
 	// Roles in effect for the role the user is acting as
 	const [{ data: profile }, access] = await Promise.all([
-		supabase.from("profiles").select("tag_id").eq("id", user.id).single(),
-		getAccess(supabase),
+		db.from("profiles").select("tag_id").eq("id", user.id).single(),
+		getAccess(db),
 	]);
 	// Admin of this group's program + TAG
 	const isAdmin = canAdmin(access?.roles ?? [], group.program ?? "btech", group.tag_id);
@@ -48,14 +48,12 @@ export default async function GuidePage({ params }: Props) {
 
 	// Resolve active review
 	const tagId = group.tag_id ?? profile?.tag_id ?? null;
-	const activeReview = tagId
-		? await getActiveTagReview(supabase, tagId, group.program ?? "btech")
-		: null;
+	const activeReview = tagId ? await getActiveTagReview(db, tagId, group.program ?? "btech") : null;
 	const isLocked = !activeReview || isExpired(activeReview.expiresAt);
 	const reviewId = activeReview?.reviewId ?? null;
 
 	if (activeReview && isExpired(activeReview.expiresAt)) {
-		await supabase
+		await db
 			.from("tag_reviews")
 			.update({ status: "locked", locked_at: new Date().toISOString(), locked_by: null })
 			.eq("id", activeReview.tagReviewId);
@@ -70,7 +68,7 @@ export default async function GuidePage({ params }: Props) {
 	}
 
 	// Guide criteria for this review
-	const { data: criteria } = await supabase
+	const { data: criteria } = await db
 		.from("criteria")
 		.select("*, sub_criteria(id, title, description, max_marks, order_index, allowed_marks)")
 		.eq("review_id", reviewId)
@@ -94,7 +92,7 @@ export default async function GuidePage({ params }: Props) {
 	const studentIds = group.students.map((s: { id: string }) => s.id);
 	const { data: existingGrades } =
 		studentIds.length > 0
-			? await supabase
+			? await db
 					.from("grades")
 					.select("*")
 					.eq("faculty_id", user.id)
@@ -102,7 +100,7 @@ export default async function GuidePage({ params }: Props) {
 					.in("student_id", studentIds)
 			: { data: [] };
 
-	const { data: existingFeedback } = await supabase
+	const { data: existingFeedback } = await db
 		.from("feedback")
 		.select("*")
 		.eq("faculty_id", user.id)
@@ -110,7 +108,7 @@ export default async function GuidePage({ params }: Props) {
 		.eq("group_id", groupId);
 
 	// Guide approval status for this review
-	const { data: grs } = await supabase
+	const { data: grs } = await db
 		.from("group_review_status")
 		.select("guide_approval_status")
 		.eq("group_id", groupId)

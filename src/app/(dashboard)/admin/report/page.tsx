@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { useProgram } from "@/components/ProgramContext";
 import { useAccess } from "@/components/AccessContext";
 import { programLabel, programTerms } from "@/lib/programs";
@@ -66,7 +66,7 @@ const PROJECT_TYPES: { key: ProjectType; label: string; icon: React.ReactNode; c
 ];
 
 export default function ReportPage() {
-	const supabase = createClient();
+	const db = createClient();
 	const program = useProgram();
 	const access = useAccess();
 	const [stats, setStats] = useState<Stats | null>(null);
@@ -84,8 +84,8 @@ export default function ReportPage() {
 		setLoading(true);
 		const tagId = access.tagFilter;
 
-		let groupsQ = supabase.from("groups").select("*").eq("program", program).order("name");
-		let facultyQ = supabase.from("profiles").select("*");
+		let groupsQ = db.from("groups").select("*").eq("program", program).order("name");
+		let facultyQ = db.from("profiles").select("*");
 		if (tagId) {
 			groupsQ = groupsQ.eq("tag_id", tagId);
 			facultyQ = facultyQ.eq("tag_id", tagId);
@@ -94,12 +94,9 @@ export default function ReportPage() {
 		const [{ data: groups }, { data: students }, { data: faculty }, { data: grades }] =
 			await Promise.all([
 				groupsQ,
-				supabase
-					.from("students")
-					.select("*, group:groups!inner(program)")
-					.eq("group.program", program),
+				db.from("students").select("*, group:groups!inner(program)").eq("group.program", program),
 				facultyQ,
-				supabase.from("grades").select("student_id").limit(50000),
+				db.from("grades").select("student_id").limit(50000),
 			]);
 		setStats({
 			groups: groups ?? [],
@@ -113,9 +110,9 @@ export default function ReportPage() {
 	async function fetchAll(): Promise<ReportData> {
 		const tagId = access.tagFilter;
 
-		let groupsQ = supabase.from("groups").select("*").eq("program", program).order("name");
-		let facultyQ = supabase.from("profiles").select("*");
-		let criteriaQ = supabase
+		let groupsQ = db.from("groups").select("*").eq("program", program).order("name");
+		let facultyQ = db.from("profiles").select("*");
+		let criteriaQ = db
 			.from("criteria")
 			.select("*, sub_criteria(*), review:review_id!inner(program)")
 			.eq("review.program", program)
@@ -136,17 +133,17 @@ export default function ReportPage() {
 
 		const { data: students } =
 			groupIds.length > 0
-				? await supabase.from("students").select("*").in("group_id", groupIds)
+				? await db.from("students").select("*").in("group_id", groupIds)
 				: { data: [] };
 
 		const studentIds = (students ?? []).map((s: { id: string }) => s.id);
 
 		const [{ data: grades }, { data: feedback }] = await Promise.all([
 			studentIds.length > 0
-				? supabase.from("grades").select("*").in("student_id", studentIds).limit(100000)
+				? db.from("grades").select("*").in("student_id", studentIds).limit(100000)
 				: Promise.resolve({ data: [] }),
 			groupIds.length > 0
-				? supabase.from("feedback").select("*").in("group_id", groupIds).limit(100000)
+				? db.from("feedback").select("*").in("group_id", groupIds).limit(100000)
 				: Promise.resolve({ data: [] }),
 		]);
 		const sortedCriteria = (criteria ?? []).map((c) => ({

@@ -1,3 +1,3 @@
-declare module 'xlsx-js-style' {
-  export * from 'xlsx'
+declare module "xlsx-js-style" {
+	export * from "xlsx";
 }

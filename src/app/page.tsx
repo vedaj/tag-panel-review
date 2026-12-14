@@ -1,13 +1,15 @@
-import { redirect } from 'next/navigation'
-import { createServerSupabaseClient } from '@/lib/supabase-server'
+import { redirect } from "next/navigation";
+import { createServerDb } from "@/lib/db/server";
 
 export default async function RootPage() {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
+	const db = await createServerDb();
+	const {
+		data: { user },
+	} = await db.auth.getUser();
 
-  if (user) {
-    redirect('/dashboard')
-  } else {
-    redirect('/login')
-  }
+	if (user) {
+		redirect("/dashboard");
+	} else {
+		redirect("/login");
+	}
 }

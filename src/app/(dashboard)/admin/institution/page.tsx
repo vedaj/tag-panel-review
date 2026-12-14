@@ -1,8 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { redirect } from "next/navigation";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { createAdminSupabaseClient } from "@/lib/supabase-admin";
+import { createAdminDb, createServerDb } from "@/lib/db/server";
 import TagManager from "@/components/institution/TagManager";
 import { getAccess } from "@/lib/access";
 import type { Tag, Profile } from "@/types/database";
@@ -13,13 +12,13 @@ interface TagWithMembers extends Tag {
 }
 
 export default async function InstitutionPage() {
-	const supabase = await createServerSupabaseClient();
-	const access = await getAccess(supabase);
+	const db = await createServerDb();
+	const access = await getAccess(db);
 	if (!access) redirect("/login");
 	if (!access.isInstitutionAdmin) redirect("/dashboard");
 
 	const program = access.program;
-	const admin = createAdminSupabaseClient();
+	const admin = createAdminDb();
 	const [{ data: tags }, { data: profiles }, { data: groups }, { data: roles }] = await Promise.all(
 		[
 			admin.from("tags").select("*").order("short_name"),

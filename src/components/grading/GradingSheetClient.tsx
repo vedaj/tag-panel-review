@@ -1,7 +1,7 @@
 "use client";
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { gradeKey, feedbackKey } from "@/lib/utils";
 import type {
 	Group,
@@ -57,7 +57,7 @@ export function GradingSheetClient({
 	reviewName,
 	isLocked,
 }: Props) {
-	const supabase = createClient();
+	const db = createClient();
 	const router = useRouter();
 
 	const [projectType, setProjectTypeState] = useState<ProjectType>(group.project_type ?? "");
@@ -86,7 +86,7 @@ export function GradingSheetClient({
 
 	async function selectProjectType(type: ProjectType) {
 		setSettingType(true);
-		await supabase.from("groups").update({ project_type: type }).eq("id", group.id);
+		await db.from("groups").update({ project_type: type }).eq("id", group.id);
 		setProjectTypeState(type);
 		setSettingType(false);
 	}
@@ -230,7 +230,7 @@ export function GradingSheetClient({
 			}
 
 			if (upsertRows.length > 0) {
-				const { error: gradesErr } = await supabase.from("grades").upsert(upsertRows, {
+				const { error: gradesErr } = await db.from("grades").upsert(upsertRows, {
 					onConflict: "review_id,faculty_id,student_id,criteria_id,sub_criteria_id",
 				});
 				if (gradesErr) throw gradesErr;
@@ -241,7 +241,7 @@ export function GradingSheetClient({
 				const upsertedKeys = new Set(
 					upsertRows.map((r) => `${r.student_id}:${r.criteria_id}:${r.sub_criteria_id ?? "null"}`),
 				);
-				const { data: existing } = await supabase
+				const { data: existing } = await db
 					.from("grades")
 					.select("id, student_id, criteria_id, sub_criteria_id")
 					.eq("faculty_id", facultyId)
@@ -254,7 +254,7 @@ export function GradingSheetClient({
 					)
 					.map((g) => g.id);
 				if (staleIds.length > 0) {
-					await supabase.from("grades").delete().in("id", staleIds);
+					await db.from("grades").delete().in("id", staleIds);
 				}
 			}
 
@@ -287,7 +287,7 @@ export function GradingSheetClient({
 					});
 			}
 			if (feedbackRows.length > 0) {
-				const { error: fbErr } = await supabase
+				const { error: fbErr } = await db
 					.from("feedback")
 					.upsert(feedbackRows, { onConflict: "review_id,faculty_id,group_id,student_id" });
 				if (fbErr) throw fbErr;
@@ -307,21 +307,21 @@ export function GradingSheetClient({
 		try {
 			const studentIds = students.map((s) => s.id);
 			if (studentIds.length > 0) {
-				await supabase
+				await db
 					.from("grades")
 					.delete()
 					.eq("faculty_id", facultyId)
 					.eq("review_id", reviewId)
 					.in("student_id", studentIds);
 			}
-			await supabase
+			await db
 				.from("feedback")
 				.delete()
 				.eq("faculty_id", facultyId)
 				.eq("review_id", reviewId)
 				.eq("group_id", group.id);
 			if (clearType) {
-				await supabase.from("groups").update({ project_type: "" }).eq("id", group.id);
+				await db.from("groups").update({ project_type: "" }).eq("id", group.id);
 				setProjectTypeState("");
 			}
 			setGrades({});

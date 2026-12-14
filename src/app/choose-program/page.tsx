@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { GraduationCap, Users, User } from "lucide-react";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerDb } from "@/lib/db/server";
 import { getProgram } from "@/lib/program";
 import { PROGRAMS, isProgram } from "@/lib/programs";
 import { setProgram } from "@/app/actions/program";
@@ -14,10 +14,10 @@ async function chooseProgram(formData: FormData) {
 }
 
 export default async function ChooseProgramPage() {
-	const supabase = await createServerSupabaseClient();
+	const db = await createServerDb();
 	const {
 		data: { user },
-	} = await supabase.auth.getUser();
+	} = await db.auth.getUser();
 	if (!user) redirect("/login");
 
 	const current = await getProgram();

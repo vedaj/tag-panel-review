@@ -1,6 +1,6 @@
 import type { Program } from "@/types/database";
 
-export const PROGRAM_COOKIE = "tag:program";
+export const PROGRAM_COOKIE = "tag-program";
 
 export const PROGRAMS: { value: Program; label: string; description: string }[] = [
 	{ value: "btech", label: "B.Tech", description: "Group projects" },

@@ -1,15 +1,15 @@
 import { redirect } from "next/navigation";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { createServerDb } from "@/lib/db/server";
 import { DashboardShell } from "@/components/DashboardShell";
 import type { Tag } from "@/types/database";
 import { getProgram } from "@/lib/program";
 import { getAccess } from "@/lib/access";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-	const supabase = await createServerSupabaseClient();
+	const db = await createServerDb();
 	const {
 		data: { user },
-	} = await supabase.auth.getUser();
+	} = await db.auth.getUser();
 
 	if (!user) {
 		redirect("/login");
@@ -20,17 +20,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
 		redirect("/choose-program");
 	}
 
-	const { data: profile } = await supabase
+	const { data: profile } = await db
 		.from("profiles")
 		.select("*, tag:tags(*)")
 		.eq("id", user.id)
 		.single();
 
-	const { data: tags } = (await supabase.from("tags").select("*").order("name")) as {
+	const { data: tags } = (await db.from("tags").select("*").order("name")) as {
 		data: Tag[] | null;
 	};
 
-	const access = await getAccess(supabase);
+	const access = await getAccess(db);
 	if (!access) redirect("/login");
 
 	return (

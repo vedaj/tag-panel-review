@@ -1,7 +1,7 @@
 "use client";
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { gradeKey, feedbackKey } from "@/lib/utils";
 import type {
 	Group,
@@ -55,7 +55,7 @@ export function GuideSheetClient({
 	isLocked,
 	guideApprovalStatus,
 }: Props) {
-	const supabase = createClient();
+	const db = createClient();
 	const router = useRouter();
 
 	const [grades, setGrades] = useState<GradeMap>(() => {
@@ -212,7 +212,7 @@ export function GuideSheetClient({
 			}
 
 			if (upsertRows.length > 0) {
-				const { error: gradesErr } = await supabase.from("grades").upsert(upsertRows, {
+				const { error: gradesErr } = await db.from("grades").upsert(upsertRows, {
 					onConflict: "review_id,faculty_id,student_id,criteria_id,sub_criteria_id",
 				});
 				if (gradesErr) throw gradesErr;
@@ -223,7 +223,7 @@ export function GuideSheetClient({
 				const upsertedKeys = new Set(
 					upsertRows.map((r) => `${r.student_id}:${r.criteria_id}:${r.sub_criteria_id ?? "null"}`),
 				);
-				const { data: existing } = await supabase
+				const { data: existing } = await db
 					.from("grades")
 					.select("id, student_id, criteria_id, sub_criteria_id")
 					.eq("faculty_id", facultyId)
@@ -235,7 +235,7 @@ export function GuideSheetClient({
 							!upsertedKeys.has(`${g.student_id}:${g.criteria_id}:${g.sub_criteria_id ?? "null"}`),
 					)
 					.map((g) => g.id);
-				if (staleIds.length > 0) await supabase.from("grades").delete().in("id", staleIds);
+				if (staleIds.length > 0) await db.from("grades").delete().in("id", staleIds);
 			}
 
 			const feedbackRows = [];
@@ -260,7 +260,7 @@ export function GuideSheetClient({
 					});
 			}
 			if (feedbackRows.length > 0) {
-				const { error: fbErr } = await supabase
+				const { error: fbErr } = await db
 					.from("feedback")
 					.upsert(feedbackRows, { onConflict: "review_id,faculty_id,group_id,student_id" });
 				if (fbErr) throw fbErr;
@@ -284,7 +284,8 @@ export function GuideSheetClient({
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ groupId: group.id, reviewId }),
 			});
-			if (!res.ok) throw new Error((await res.json()).error ?? "Failed to approve");
+			if (!res.ok)
+				throw new Error(((await res.json()) as { error?: string }).error ?? "Failed to approve");
 			setApproved(true);
 			setConfirmApprove(false);
 			router.refresh();

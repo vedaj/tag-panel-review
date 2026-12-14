@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase";
+import { createClient } from "@/lib/db/client";
 import { useProgram } from "@/components/ProgramContext";
 import { useAccess } from "@/components/AccessContext";
 import { programLabel } from "@/lib/programs";
@@ -24,7 +24,7 @@ const PROJECT_TYPE_OPTIONS = [
 ];
 
 export default function RubricsPage() {
-	const supabase = createClient();
+	const db = createClient();
 	const program = useProgram();
 	const access = useAccess();
 	const [activeTab, setActiveTab] = useState<Tab>("panel");
@@ -50,16 +50,16 @@ export default function RubricsPage() {
 		async function init() {
 			const {
 				data: { user },
-			} = await supabase.auth.getUser();
+			} = await db.auth.getUser();
 			if (!user) return;
-			const { data: profile } = await supabase
+			const { data: profile } = await db
 				.from("profiles")
 				.select("tag_id")
 				.eq("id", user.id)
 				.single();
 			setCallerTagId(profile?.tag_id ?? null);
 
-			const { data: rv } = await supabase
+			const { data: rv } = await db
 				.from("reviews")
 				.select("*")
 				.eq("program", program)
@@ -84,7 +84,7 @@ export default function RubricsPage() {
 	async function createFirstReview() {
 		setCreatingReview(true);
 		setReviewError(null);
-		const { data: rv, error } = await supabase
+		const { data: rv, error } = await db
 			.from("reviews")
 			.insert({ name: "Review 1", order_index: 0, program })
 			.select()
@@ -95,9 +95,9 @@ export default function RubricsPage() {
 			return;
 		}
 		// Every TAG gets it as 'upcoming', like the Reviews page does
-		const { data: tags } = await supabase.from("tags").select("id");
+		const { data: tags } = await db.from("tags").select("id");
 		if (tags && tags.length > 0) {
-			const { error: trError } = await supabase
+			const { error: trError } = await db
 				.from("tag_reviews")
 				.insert(tags.map((t) => ({ tag_id: t.id, review_id: rv.id, status: "upcoming" })));
 			if (trError)
@@ -111,7 +111,7 @@ export default function RubricsPage() {
 
 	async function loadCriteria(reviewId: string, tagId?: string | null) {
 		setLoading(true);
-		let q = supabase
+		let q = db
 			.from("criteria")
 			.select(
 				"*, sub_criteria(id, title, description, max_marks, order_index, criteria_id, allowed_marks)",
@@ -219,7 +219,7 @@ export default function RubricsPage() {
 		setSaving(true);
 		setSavedMsg("");
 		try {
-			const { data: dbCriteriaRaw } = await supabase
+			const { data: dbCriteriaRaw } = await db
 				.from("criteria")
 				.select("id")
 				.eq("review_id", selectedReviewId);
@@ -227,7 +227,7 @@ export default function RubricsPage() {
 			const criteriaIds = dbCriteria.map((c: { id: string }) => c.id);
 			const { data: dbSubsRaw } =
 				criteriaIds.length > 0
-					? await supabase.from("sub_criteria").select("id").in("criteria_id", criteriaIds)
+					? await db.from("sub_criteria").select("id").in("criteria_id", criteriaIds)
 					: { data: [] };
 			const dbSubs = dbSubsRaw ?? [];
 			const dbCriteriaIds = new Set((dbCriteria ?? []).map((c: { id: string }) => c.id));
@@ -241,10 +241,10 @@ export default function RubricsPage() {
 
 			await Promise.all([
 				criteriaToDelete.length > 0
-					? supabase.from("criteria").delete().in("id", criteriaToDelete)
+					? db.from("criteria").delete().in("id", criteriaToDelete)
 					: Promise.resolve(),
 				subsToDelete.length > 0
-					? supabase.from("sub_criteria").delete().in("id", subsToDelete)
+					? db.from("sub_criteria").delete().in("id", subsToDelete)
 					: Promise.resolve(),
 			]);
 
@@ -269,9 +269,7 @@ export default function RubricsPage() {
 				...(callerTagId && !dbCriteriaIds.has(c.id) ? { tag_id: callerTagId } : {}),
 			}));
 			if (criteriaRows.length > 0) {
-				const { error } = await supabase
-					.from("criteria")
-					.upsert(criteriaRows, { onConflict: "id" });
+				const { error } = await db.from("criteria").upsert(criteriaRows, { onConflict: "id" });
 				if (error) throw error;
 			}
 
@@ -287,7 +285,7 @@ export default function RubricsPage() {
 				})),
 			);
 			if (subRows.length > 0) {
-				const { error } = await supabase.from("sub_criteria").upsert(subRows, { onConflict: "id" });
+				const { error } = await db.from("sub_criteria").upsert(subRows, { onConflict: "id" });
 				if (error) throw error;
 			}
 

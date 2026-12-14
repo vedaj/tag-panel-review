@@ -1,5 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { createAdminSupabaseClient } from "@/lib/supabase-admin";
+import { createAdminDb, createServerDb } from "@/lib/db/server";
 import { getAccess } from "@/lib/access";
 import { getActiveTagReview } from "@/lib/review";
 import { redirect } from "next/navigation";
@@ -15,13 +14,13 @@ export default async function AnalyticsPage({
 }: {
 	searchParams: Promise<Record<string, string>>;
 }) {
-	const supabase = await createServerSupabaseClient();
+	const db = await createServerDb();
 	const params = await searchParams;
-	const access = await getAccess(supabase);
+	const access = await getAccess(db);
 	if (!access) redirect("/login");
 	const user = { id: access.userId };
 
-	const { data: profile } = await supabase
+	const { data: profile } = await db
 		.from("profiles")
 		.select("*, tag:tags(*)")
 		.eq("id", user.id)
@@ -33,7 +32,7 @@ export default async function AnalyticsPage({
 	// Institution / program admin viewing every TAG → cross-TAG analytics
 	if (access.isInstitutionAdmin || access.isProgramAdmin) {
 		if (!tagId) {
-			const admin = createAdminSupabaseClient();
+			const admin = createAdminDb();
 			const [{ data: tags }, { data: profiles }, { data: groups }, { data: grades }] =
 				await Promise.all([
 					admin.from("tags").select("*").order("short_name"),
@@ -105,12 +104,12 @@ export default async function AnalyticsPage({
 	}
 
 	// ── Review selection ────────────────────────────────────────────────────────
-	const { data: reviewsList } = await supabase
+	const { data: reviewsList } = await db
 		.from("reviews")
 		.select("id, name, order_index")
 		.eq("program", program)
 		.order("order_index");
-	const activeReview = tagId ? await getActiveTagReview(supabase, tagId, program) : null;
+	const activeReview = tagId ? await getActiveTagReview(db, tagId, program) : null;
 	// A reviewId left in the URL from the other program is ignored
 	const requestedReviewId = (reviewsList ?? []).some((r) => r.id === params.reviewId)
 		? params.reviewId
@@ -120,11 +119,11 @@ export default async function AnalyticsPage({
 
 	// ── Data queries ─────────────────────────────────────────────────────────────
 
-	let groupsQuery = supabase.from("groups").select("*").eq("program", program).order("name");
+	let groupsQuery = db.from("groups").select("*").eq("program", program).order("name");
 	if (tagId) groupsQuery = groupsQuery.eq("tag_id", tagId);
 
 	// Panel criteria for existing analytics sections
-	let criteriaQuery = supabase
+	let criteriaQuery = db
 		.from("criteria")
 		.select("*, sub_criteria(*)")
 		.eq("review_type", "panel")
@@ -133,7 +132,7 @@ export default async function AnalyticsPage({
 	if (tagId) criteriaQuery = criteriaQuery.or(`tag_id.is.null,tag_id.eq.${tagId}`);
 
 	// Guide criteria for review analytics section
-	let guideCriteriaQuery = supabase
+	let guideCriteriaQuery = db
 		.from("criteria")
 		.select("*, sub_criteria(*)")
 		.eq("review_type", "guide")
@@ -141,20 +140,20 @@ export default async function AnalyticsPage({
 	if (selectedReviewId) guideCriteriaQuery = guideCriteriaQuery.eq("review_id", selectedReviewId);
 	if (tagId) guideCriteriaQuery = guideCriteriaQuery.or(`tag_id.is.null,tag_id.eq.${tagId}`);
 
-	let profilesQuery = supabase.from("profiles").select("*").order("name");
+	let profilesQuery = db.from("profiles").select("*").order("name");
 	if (tagId) profilesQuery = profilesQuery.eq("tag_id", tagId);
 
 	// Grades scoped to the selected review
-	let myGradesQuery = supabase.from("grades").select("*").eq("faculty_id", user.id).gt("marks", 0);
+	let myGradesQuery = db.from("grades").select("*").eq("faculty_id", user.id).gt("marks", 0);
 	if (selectedReviewId) myGradesQuery = myGradesQuery.eq("review_id", selectedReviewId);
 
-	let allGradesQuery = supabase.from("grades").select("*").gt("marks", 0).limit(200000);
+	let allGradesQuery = db.from("grades").select("*").gt("marks", 0).limit(200000);
 	if (selectedReviewId) allGradesQuery = allGradesQuery.eq("review_id", selectedReviewId);
 
 	// Group review statuses for selected review
 	const grsPromise =
 		isAdmin && selectedReviewId
-			? supabase.from("group_review_status").select("*").eq("review_id", selectedReviewId)
+			? db.from("group_review_status").select("*").eq("review_id", selectedReviewId)
 			: Promise.resolve({ data: [] });
 
 	const [
@@ -168,7 +167,7 @@ export default async function AnalyticsPage({
 		{ data: groupReviewStatuses },
 	] = await Promise.all([
 		groupsQuery,
-		supabase.from("students").select("*, group:groups!inner(program)").eq("group.program", program),
+		db.from("students").select("*, group:groups!inner(program)").eq("group.program", program),
 		criteriaQuery,
 		isAdmin ? guideCriteriaQuery : Promise.resolve({ data: [] }),
 		myGradesQuery,
