@@ -6,6 +6,7 @@
     "dev": "vite dev --port 3001",
     "build": "vite build",
     "format": "oxfmt",
+    "lint": "eslint .",
     "format:check": "oxfmt --check",
     "prepare": "husky",
     "commit": "cz",
